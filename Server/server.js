@@ -11,6 +11,10 @@ const app = express();
 const PORT = process.env.PORT || 6001;
 const HOST = process.env.HOST || '0.0.0.0';
 const JWT_SECRET = process.env.JWT_SECRET || 'change-me-in-prod';
+const DEFAULT_ALLOWED_NETWORKS = (process.env.ALLOWED_SSIDS || '')
+  .split(',')
+  .map((n) => n.trim())
+  .filter((n) => n.length > 0);
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 });
@@ -25,6 +29,52 @@ app.get('/health', (_req, res) => {
 app.get('/public/users', async (_req, res) => {
   const result = await pool.query('select id, username, name, role, team, target_hours from users where active = true order by name');
   res.json({ users: result.rows });
+});
+
+async function ensureSettingsTable() {
+  await pool.query('create table if not exists settings (key text primary key, value jsonb not null)');
+}
+
+async function getNetworkPolicy() {
+  await ensureSettingsTable();
+  const result = await pool.query('select value from settings where key = $1', ['network_policy']);
+  if (result.rows.length) {
+    const value = result.rows[0].value || {};
+    const allowed = Array.isArray(value.allowedNetworks) ? value.allowedNetworks : [];
+    return { allowedNetworks: allowed.map((n) => String(n).trim()).filter((n) => n.length > 0) };
+  }
+  return { allowedNetworks: DEFAULT_ALLOWED_NETWORKS };
+}
+
+async function setNetworkPolicy(allowedNetworks) {
+  await ensureSettingsTable();
+  const cleaned = allowedNetworks.map((n) => String(n).trim()).filter((n) => n.length > 0);
+  await pool.query(
+    `insert into settings (key, value) values ($1, $2)
+     on conflict (key) do update set value = excluded.value`,
+    ['network_policy', { allowedNetworks: cleaned }],
+  );
+  return cleaned;
+}
+
+app.get('/public/network-policy', async (_req, res) => {
+  const policy = await getNetworkPolicy();
+  res.json(policy);
+});
+
+app.get('/api/network-policy', auth(), async (_req, res) => {
+  const policy = await getNetworkPolicy();
+  res.json(policy);
+});
+
+app.put('/api/network-policy', auth(['admin']), async (req, res) => {
+  const body = req.body || {};
+  if (!Array.isArray(body.allowedNetworks)) {
+    return res.status(400).json({ error: 'allowedNetworks must be an array of SSIDs' });
+  }
+  const cleaned = await setNetworkPolicy(body.allowedNetworks);
+  await logAudit({ actorId: req.user.sub, action: 'network-policy:update', targetId: null, meta: { allowedNetworks: cleaned } });
+  res.json({ allowedNetworks: cleaned });
 });
 
 app.get('/api/audit', auth(['admin']), async (req, res) => {
@@ -384,6 +434,7 @@ app.get('/api/punches', auth(), async (req, res) => {
 app.post('/api/punches', auth(), async (req, res) => {
   const actor = req.user;
   const { targetUserId, type, occurredAt } = req.body || {};
+  const networkNameRaw = (req.body?.networkName || '').replace(/"/g, '').trim();
   const targetId = targetUserId || actor.sub;
   if (actor.role === 'worker' && targetId !== actor.sub) {
     return res.status(403).json({ error: 'workers can only punch for themselves' });
@@ -412,13 +463,31 @@ app.post('/api/punches', auth(), async (req, res) => {
   if (!type && lastType === nextType) {
     return res.status(400).json({ error: 'duplicate punch' });
   }
+
+  if (actor.role !== 'admin') {
+    const policy = await getNetworkPolicy();
+    if (policy.allowedNetworks.length) {
+      const normalized = networkNameRaw.toLowerCase();
+      const allowed = policy.allowedNetworks.some((n) => n.toLowerCase() === normalized);
+      if (!networkNameRaw) {
+        return res.status(403).json({ error: 'network required', details: 'Missing Wi-Fi name.' });
+      }
+      if (!allowed) {
+        return res.status(403).json({
+          error: 'network not allowed',
+          details: `Current network "${networkNameRaw}" is not in allowed list.`,
+        });
+      }
+    }
+  }
+
   const id = uuid();
   const now = occurredAt ? new Date(occurredAt) : new Date();
   await pool.query(
     'insert into punches (id, user_id, occurred_at, type, source, created_by) values ($1, $2, $3, $4, $5, $6)',
     [id, targetId, now.toISOString(), nextType, req.body?.source || 'kiosk', actor.sub],
   );
-  await logAudit({ actorId: actor.sub, action: 'punch', targetId, meta: { nextType } });
+  await logAudit({ actorId: actor.sub, action: 'punch', targetId, meta: { nextType, networkName: networkNameRaw || undefined } });
   res.json({ punch: { id, user_id: targetId, occurred_at: now.toISOString(), type: nextType, source: req.body?.source || 'kiosk' } });
 });
 

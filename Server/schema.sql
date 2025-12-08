@@ -88,3 +88,8 @@ create table if not exists sessions (
   approved_by text references users(id)
 );
 create index if not exists sessions_user_active_idx on sessions(user_id) where revoked_at is null;
+
+create table if not exists settings (
+  key text primary key,
+  value jsonb not null
+);

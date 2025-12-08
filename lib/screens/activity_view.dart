@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
-import 'main.dart';
+import '../models/models.dart';
+import '../state/app_state.dart';
+import '../utils/format.dart';
+import '../widgets/audit_log_list.dart';
 
 class ActivityView extends StatefulWidget {
   const ActivityView({super.key, required this.appState});
@@ -60,27 +63,21 @@ class _ActivityViewState extends State<ActivityView> {
         padding: const EdgeInsets.all(16),
         children: [
           Wrap(
-              spacing: 8,
-              children: [
-                FilledButton.tonal(onPressed: _pickRange, child: const Text('Filter by date')),
-                if (_range != null)
-                  Text(
-                    '${_formatDate(_range!.start)} → ${_formatDate(_range!.end)}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (_loading) const Center(child: CircularProgressIndicator()),
-            if (!_loading) AuditLogList(logs: _logs),
+            spacing: 8,
+            children: [
+              FilledButton.tonal(onPressed: _pickRange, child: const Text('Filter by date')),
+              if (_range != null)
+                Text(
+                  '${formatDate(_range!.start)} → ${formatDate(_range!.end)}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_loading) const Center(child: CircularProgressIndicator()),
+          if (!_loading) AuditLogList(logs: _logs),
         ],
       ),
     );
   }
-}
-
-String _formatDate(DateTime time) {
-  final month = time.month.toString().padLeft(2, '0');
-  final day = time.day.toString().padLeft(2, '0');
-  return '${time.year}-$month-$day';
 }
