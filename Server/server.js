@@ -8,7 +8,7 @@ const { v4: uuid } = require('uuid');
 const ExcelJS = require('exceljs');
 
 const app = express();
-const PORT = process.env.PORT || 6001;
+const PORT = process.env.PORT || 7001;
 const HOST = process.env.HOST || '0.0.0.0';
 const JWT_SECRET = process.env.JWT_SECRET || 'change-me-in-prod';
 const DEFAULT_ALLOWED_NETWORKS = (process.env.ALLOWED_SSIDS || '')

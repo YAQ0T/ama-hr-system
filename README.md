@@ -1,57 +1,101 @@
 # AMA HR System
 
-Local-network attendance app with three roles (admin, manager, worker), username/password login, admin-approved device sessions, punch corrections (admin only approves), date-filtered punch editing, per-user target hours, and CSV export with totals. Backed by Postgres + Express.
+Attendance system with three roles: admin, manager, worker. The client is a Flutter app (mobile, web, desktop) backed by a Node/Express + Postgres API, and can be used on a local network or exposed on a public network.
 
-## Stack & Ports
-- Flutter app (mobile/web). For web dev, use port `6173` (avoid 5173/5174): `flutter run -d chrome --web-port 6173`.
-- Node/Express API in `Server/` on port `6001`.
-- Postgres database (configure via `Server/.env`).
+## What it does
+- Workers clock in/out, request corrections, and export their own date ranges.
+- Managers review and edit worker punches by day, and review corrections (admin approves).
+- Admins manage users, target hours, holidays, punch edits, corrections, and device login approvals.
 
-## Backend (Express + Postgres)
-1) Install deps (already vendored): `cd Server && npm install` if needed.
-2) Configure env: copy `Server/.env.example` to `Server/.env` and set `DATABASE_URL`, `JWT_SECRET`, `PORT=6001`.
-3) Apply schema + seed sample data:
+## How it works
+- API: `Server/` (Node/Express + Postgres), default port `7001`, binds to `0.0.0.0` for LAN or public hosting.
+- Auth: username/password + device ID. First-time logins require admin approval.
+- Sessions: only one active session per user; logout requires admin approval before re-login.
+- Health check: `curl http://localhost:7001/health`.
+
+Key endpoints (all under `/api`):
+- `POST /auth/login` with `{ username, password, deviceId }`.
+- `GET /punches`, `POST /punches`, `PATCH /punches/:id`.
+- `GET/POST /corrections`, `POST /corrections/:id/act` (admin only).
+- `GET/POST /users`, `DELETE /users/:id`, `POST /users/:id/password`.
+- `GET/POST /holidays`.
+- `GET /export` with `userId`, `start`, `end` for CSV + totals.
+- Optional public roster: `GET /public/users`.
+- Login approvals: `GET /login-requests`, `POST /login-requests/:id/act`.
+
+## Install and run
+
+### Prerequisites
+- Flutter SDK
+- Node.js + npm
+- Postgres
+
+### Backend (API + database)
+1) `cd Server`
+2) Install deps if needed:
    ```bash
-   cd Server
+   npm install
+   ```
+3) Create `Server/.env`:
+   - `DATABASE_URL=...`
+   - `JWT_SECRET=...`
+   - `PORT=7001`
+4) Apply schema + seed sample data:
+   ```bash
    node seed.js
    ```
-4) Run API:
+5) Run the API:
    ```bash
-   cd Server
    node server.js
    # or npm run dev
    ```
-   Health check: `curl http://localhost:6001/health`
 
-Key endpoints (all under `/api`):
-- `POST /auth/login` with `{ username, password, deviceId }` -> pending approval or session + JWT.
-- `GET /punches` (date range), `POST /punches` (auto-toggle), `PATCH /punches/:id` (admin/manager edit time/type).
-- `GET/POST /corrections`, `POST /corrections/:id/act` (admin only).
-- `GET/POST /users`, `DELETE /users/:id`, `POST /users/:id/password`, `GET/POST /holidays`.
-- `GET /export` with `userId`, `start`, `end` -> CSV + totalHours/targetHours (admin any user; worker only self).
-- Public roster (optional): `GET /public/users`.
-- Login approvals: `POST /auth/login` requires `{username, password, deviceId}`. If no active session exists, the request becomes pending until an admin approves via `GET /login-requests` and `POST /login-requests/:id/act`. Only one active session per user; logging out requires admin approval before the user can log in again.
+### Frontend (Flutter client)
+1) From repo root:
+   ```bash
+   flutter pub get
+   ```
+2) Run on a device:
+   ```bash
+   flutter run -d <device> \
+     --dart-define=API_BASE_URL=http://<host>:7001 \
+     --dart-define=DEVICE_ID=<stable-id>
+   ```
+3) Run web (dev):
+   ```bash
+   flutter run -d chrome --web-port 7173 \
+     --dart-define=API_BASE_URL=http://<host>:7001 \
+     --dart-define=DEVICE_ID=<stable-id>
+   ```
 
-## Frontend (Flutter)
-- API base URL defaults to `http://10.10.10.110:6001`; override with Dart define `--dart-define=API_BASE_URL=http://<host>:6001`.
-- Each device should set a stable device ID: `--dart-define=DEVICE_ID=kiosk-01` (used to enforce single-device sessions and admin approval).
-- Login: username + password (no kiosk grid).
-- Workers: big Clock In/Out, correction request, self export (date range).
-- Managers: day filter, edit worker punches for chosen day, view corrections (admin approves), reports.
-- Admins: full control (add/delete users, change passwords, set target hours, edit punches per day, manage holidays, approve logins, export any user range with totals).
+## Using the app
+1) Start the API server.
+2) Run the Flutter client with `API_BASE_URL` pointing to the API host.
+3) Log in with a user account. First-time device logins show up under admin login approvals.
+4) Use the role-specific screens to punch, request corrections, review/approve, and export data.
 
-## Build for devices (LAN)
-Use your machine's LAN IP (reachable from phones/PCs) in `API_BASE_URL`. Examples:
-- Android (debug): `flutter run -d <device> --dart-define=API_BASE_URL=http://10.10.10.110:6001 --dart-define=DEVICE_ID=android-01`
-- Android (release APK): `flutter build apk --release --dart-define=API_BASE_URL=http://10.10.10.110:6001 --dart-define=DEVICE_ID=android-01`
-- iOS (sim/device): `flutter run -d <device> --dart-define=API_BASE_URL=http://10.10.10.110:6001 --dart-define=DEVICE_ID=iphone-01` (for App Store/TestFlight, build/sign via Xcode after `flutter build ios --release ...`)
-- Windows desktop: `flutter build windows --dart-define=API_BASE_URL=http://10.10.10.110:6001 --dart-define=DEVICE_ID=windows-01`
+## Build for devices (LAN or public network)
+Use your machine's LAN IP in `API_BASE_URL` so phones/PCs can reach the server, or use a public URL when hosting on the internet.
+
+Examples:
+- Android (debug): `flutter run -d <device> --dart-define=API_BASE_URL=http://10.10.10.110:7001 --dart-define=DEVICE_ID=android-01`
+- Android (release APK): `flutter build apk --release --dart-define=API_BASE_URL=http://10.10.10.110:7001 --dart-define=DEVICE_ID=android-01`
+- iOS (sim/device): `flutter run -d <device> --dart-define=API_BASE_URL=http://10.10.10.110:7001 --dart-define=DEVICE_ID=iphone-01`
+- Windows desktop: `flutter build windows --dart-define=API_BASE_URL=http://10.10.10.110:7001 --dart-define=DEVICE_ID=windows-01`
 
 Tips:
-- Android emulator can use `http://10.0.2.2:6001`; iOS simulator can use `http://127.0.0.1:6001` if the API runs on the same Mac; physical devices need the LAN IP.
-- The API server binds to `0.0.0.0` by default; ensure your firewall allows port 6001.
+- Android emulator can use `http://10.0.2.2:7001`; iOS simulator can use `http://127.0.0.1:7001`.
+- The API server binds to `0.0.0.0`; ensure your firewall allows port 7001.
 - Keep `DEVICE_ID` stable per device to avoid re-approval churn.
+ - For public hosting, prefer `https://` with a reverse proxy (80/443) and restrict access as needed.
+
+## Secrets and sensitive files
+This repo ignores secrets by default. Do not commit:
+- `.env` and `.env.*` files.
+- Private keys and keystores (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.mobileprovision`).
+- If a secret was committed previously, remove it from git history and rotate it.
 
 ## Notes
-- Postgres schema lives in `Server/schema.sql`; audit log table is available for future UI wiring.
-- Ports: backend 6001; frontend web dev 6173 (override via `flutter run -d chrome --web-port 6173`).
+- Postgres schema lives in `Server/schema.sql`.
+- Frontend web dev port is `7173` (avoid 5173/5174).
+- Default API base URL in the app is `http://10.10.10.110:7001`; override with `--dart-define=API_BASE_URL=...`.

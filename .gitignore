@@ -1,3 +1,19 @@
+# Secrets and sensitive files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+*.kdbx
+*.ovpn
+id_rsa
+id_ed25519
+
 # Miscellaneous
 *.class
 *.log
